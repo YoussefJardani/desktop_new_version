@@ -1,4 +1,4 @@
-// ─── Chaghaf ERP · Preload Script (v4.0) ───────────────────────
+// ─── Chaghaf ERP · Preload Script (v4.1) ───────────────────────
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
@@ -127,5 +127,142 @@ contextBridge.exposeInMainWorld('api', {
     maximize: () => ipcRenderer.invoke('app:maximize'),
     close: () => ipcRenderer.invoke('app:close'),
     toggleFullscreen: () => ipcRenderer.invoke('app:toggleFullscreen'),
+  },
+
+  // ═══ BACKEND API (Spring Boot) ═══════════════════════════════════
+  backend: {
+    connect: (url, email, password) =>
+      ipcRenderer.invoke('backend:connect', { url, email, password }),
+    disconnect: () =>
+      ipcRenderer.invoke('backend:disconnect'),
+    status: () =>
+      ipcRenderer.invoke('backend:status'),
+
+    // Live stats & occupation
+    liveStats: () =>
+      ipcRenderer.invoke('backend:live-stats'),
+    occupation: () =>
+      ipcRenderer.invoke('backend:occupation'),
+    sseStatus: () =>
+      ipcRenderer.invoke('backend:sse-status'),
+
+    // Reservations from API
+    reservations: (filters) =>
+      ipcRenderer.invoke('backend:reservations', filters || {}),
+
+    // Catalog (boissons & snacks)
+    catalog: {
+      list: (type) =>
+        ipcRenderer.invoke('backend:catalog:list', type || null),
+      create: (item) =>
+        ipcRenderer.invoke('backend:catalog:create', item),
+      update: (id, item) =>
+        ipcRenderer.invoke('backend:catalog:update', { id, item }),
+      delete: (id) =>
+        ipcRenderer.invoke('backend:catalog:delete', id),
+      toggle: (id) =>
+        ipcRenderer.invoke('backend:catalog:toggle', id),
+      stock: (id, delta) =>
+        ipcRenderer.invoke('backend:catalog:stock', { id, delta }),
+    },
+
+    // QR validation
+    qr: {
+      validate: (token) =>
+        ipcRenderer.invoke('backend:qr:validate', token),
+    },
+
+    // Messaging
+    message: {
+      send: (data) =>
+        ipcRenderer.invoke('backend:message:send', data),
+      broadcast: (data) =>
+        ipcRenderer.invoke('backend:message:broadcast', data),
+    },
+
+    // Social post
+    post: {
+      create: (data) =>
+        ipcRenderer.invoke('backend:post:create', data),
+    },
+
+    // Clients (mobile app users)
+    clients: {
+      list: () =>
+        ipcRenderer.invoke('backend:clients:list'),
+      get: (id) =>
+        ipcRenderer.invoke('backend:clients:get', id),
+      update: (id, data) =>
+        ipcRenderer.invoke('backend:clients:update', { id, data }),
+      resetPassword: (id, newPassword) =>
+        ipcRenderer.invoke('backend:clients:reset-password', { id, newPassword }),
+    },
+
+    // Notifications
+    notifications: {
+      list: (opts) =>
+        ipcRenderer.invoke('backend:notifications:user', opts || {}),
+    },
+
+    // Access / Check-in (présence dans l'espace)
+    access: {
+      occupancy: () =>
+        ipcRenderer.invoke('backend:access:occupancy'),
+      qrToken: () =>
+        ipcRenderer.invoke('backend:access:qr-token'),
+      checkIn: (qrToken) =>
+        ipcRenderer.invoke('backend:access:check-in', qrToken),
+      checkOut: () =>
+        ipcRenderer.invoke('backend:access:check-out'),
+    },
+
+    // Subscription change requests
+    subs: {
+      changePending: () =>
+        ipcRenderer.invoke('backend:subs:change-pending'),
+      changeApprove: (id, note) =>
+        ipcRenderer.invoke('backend:subs:change-approve', { id, note }),
+      changeReject: (id, note) =>
+        ipcRenderer.invoke('backend:subs:change-reject', { id, note }),
+    },
+
+    // SSE real-time event listeners
+    // Each registers a one-time-removable IPC listener
+    onSseStatus: (cb) => {
+      const handler = (_, data) => cb(data);
+      ipcRenderer.on('sse:status', handler);
+      return () => ipcRenderer.removeListener('sse:status', handler);
+    },
+    onQrScan: (cb) => {
+      const handler = (_, data) => cb(data);
+      ipcRenderer.on('sse:qr-scan', handler);
+      return () => ipcRenderer.removeListener('sse:qr-scan', handler);
+    },
+    onNotification: (cb) => {
+      const handler = (_, data) => cb(data);
+      ipcRenderer.on('sse:new-notification', handler);
+      return () => ipcRenderer.removeListener('sse:new-notification', handler);
+    },
+    onCatalog: (cb) => {
+      const handler = (_, data) => cb(data);
+      ipcRenderer.on('sse:catalog-updated', handler);
+      return () => ipcRenderer.removeListener('sse:catalog-updated', handler);
+    },
+    onAdminPost: (cb) => {
+      const handler = (_, data) => cb(data);
+      ipcRenderer.on('sse:admin-post', handler);
+      return () => ipcRenderer.removeListener('sse:admin-post', handler);
+    },
+    onReservation: (cb) => {
+      const handler = (_, data) => cb(data);
+      ipcRenderer.on('sse:reservation', handler);
+      return () => ipcRenderer.removeListener('sse:reservation', handler);
+    },
+    // Remove ALL sse listeners at once (called on page navigation)
+    removeSseListeners: () => {
+      ['sse:status','sse:qr-scan','sse:new-notification',
+       'sse:catalog-updated','sse:admin-post','sse:reservation',
+       'sse:event'].forEach(ch => ipcRenderer.removeAllListeners(ch));
+    },
   },
 });

@@ -21,8 +21,12 @@ class ApiBridge {
     this.baseUrl = baseUrl.replace(/\/$/, '');
     try {
       const data = await this._request('POST', '/api/auth/login', { email, password }, false);
-      if (!data.accessToken) throw new Error('No accessToken in response');
-      this.token     = data.accessToken;
+
+      // ✅ Support both "token" (Spring) and "accessToken" (other backends)
+      const jwt = data.token || data.accessToken;
+      if (!jwt) throw new Error('No token in response');
+
+      this.token     = jwt;
       this.connected = true;
       console.log('[ApiBridge] Connected as', email);
       return { success: true, user: data };

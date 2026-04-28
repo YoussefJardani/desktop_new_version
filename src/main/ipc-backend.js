@@ -1,4 +1,4 @@
-// ─── Chaghaf ERP · IPC Backend Handlers ─────────────────────────
+// ─── Chaghaf ERP · IPC Backend Handlers (v4.1) ──────────────────
 // Add:  require('./ipc-backend')  in main.js (after existing code)
 'use strict';
 
@@ -47,11 +47,11 @@ ipcMain.handle('backend:sse-status', async () => {
 
 // ── Reservations ─────────────────────────────────────────────────
 
-ipcMain.handle('backend:reservations', async (_, { date, status, salleId } = {}) => {
+ipcMain.handle('backend:reservations', async (_, filters = {}) => {
   const params = new URLSearchParams();
-  if (date)    params.set('date', date);
-  if (status)  params.set('status', status);
-  if (salleId) params.set('salleId', salleId);
+  if (filters.date)    params.set('date',    filters.date);
+  if (filters.status)  params.set('status',  filters.status);
+  if (filters.salleId) params.set('salleId', filters.salleId);
   const q = params.toString() ? '?' + params.toString() : '';
   try { return await api.get('/api/admin/reservations' + q); }
   catch(e) { return { error: e.message }; }
@@ -112,7 +112,8 @@ ipcMain.handle('backend:message:broadcast', async (_, { title, body, type }) => 
 // ── Admin Social Post ─────────────────────────────────────────────
 
 ipcMain.handle('backend:post:create', async (_, { content, notifyAll }) => {
-  try { return await api.post('/api/admin/social/post', { content, notifyAll }); }
+  // Backend field is "notifyEveryone" per CreateAdminPostRequest DTO
+  try { return await api.post('/api/admin/social/post', { content, notifyEveryone: notifyAll }); }
   catch(e) { return { error: e.message }; }
 });
 
@@ -140,8 +141,47 @@ ipcMain.handle('backend:clients:reset-password', async (_, { id, newPassword }) 
 
 // ── Notifications (via backend) ───────────────────────────────────
 
-ipcMain.handle('backend:notifications:user', async (_, { userId, page = 0, size = 20 }) => {
+ipcMain.handle('backend:notifications:user', async (_, { userId, page = 0, size = 20 } = {}) => {
   try { return await api.get(`/api/notifications?page=${page}&size=${size}`); }
+  catch(e) { return { error: e.message }; }
+});
+
+// ── Access / Check-in (Présence physique) ─────────────────────────
+
+ipcMain.handle('backend:access:occupancy', async () => {
+  try { return await api.get('/api/access/occupancy'); }
+  catch(e) { return { error: e.message }; }
+});
+
+ipcMain.handle('backend:access:qr-token', async () => {
+  try { return await api.get('/api/access/qr-token'); }
+  catch(e) { return { error: e.message }; }
+});
+
+ipcMain.handle('backend:access:check-in', async (_, qrToken) => {
+  try { return await api.post('/api/access/check-in', { qrToken }); }
+  catch(e) { return { error: e.message }; }
+});
+
+ipcMain.handle('backend:access:check-out', async () => {
+  try { return await api.post('/api/access/check-out'); }
+  catch(e) { return { error: e.message }; }
+});
+
+// ── Subscription change requests (validation admin) ───────────────
+
+ipcMain.handle('backend:subs:change-pending', async () => {
+  try { return await api.get('/api/subscriptions/change-requests/pending'); }
+  catch(e) { return { error: e.message }; }
+});
+
+ipcMain.handle('backend:subs:change-approve', async (_, { id, note }) => {
+  try { return await api.post(`/api/subscriptions/change-requests/${id}/approve`, { note: note || null }); }
+  catch(e) { return { error: e.message }; }
+});
+
+ipcMain.handle('backend:subs:change-reject', async (_, { id, note }) => {
+  try { return await api.post(`/api/subscriptions/change-requests/${id}/reject`, { note: note || null }); }
   catch(e) { return { error: e.message }; }
 });
 

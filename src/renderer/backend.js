@@ -767,6 +767,155 @@ async function renderBackendClients(el) {
 }
 
 // ══════════════════════════════════════════════════════════════════
+// PRESENCE LIVE — QR check-in à afficher pour les utilisateurs
+// ══════════════════════════════════════════════════════════════════
+async function renderPresenceLive(el) {
+  el.innerHTML = `<div class="page">
+    <div class="page-header">
+      <div><div class="page-title">📍 Présence Live</div>
+        <div class="page-subtitle">QR code de check-in et occupation temps réel</div></div>
+      <div class="page-actions">
+        <button class="btn btn-secondary" id="pl-refresh">↻ Actualiser</button>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <!-- QR Code à scanner par les utilisateurs -->
+      <div class="card" style="text-align:center">
+        <div class="card-title" style="margin-bottom:14px">📲 QR Check-in</div>
+        <div class="text-sm text-muted" style="margin-bottom:14px">
+          Les membres scannent ce code à l'entrée pour s'enregistrer dans l'espace.
+        </div>
+        <div id="pl-qr" style="display:flex;justify-content:center;align-items:center;min-height:280px;background:#fff;border-radius:12px;padding:20px">
+          <div class="text-muted">Chargement…</div>
+        </div>
+        <div id="pl-qr-token" style="margin-top:12px;font-family:monospace;font-size:11px;color:var(--text-muted);word-break:break-all"></div>
+      </div>
+      <!-- Occupation temps réel -->
+      <div class="card">
+        <div class="card-title" style="margin-bottom:14px">👥 Occupation actuelle</div>
+        <div id="pl-occupancy">
+          <div class="text-muted">Chargement…</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+
+  async function loadQr() {
+    const r = await window.api.backend.access.qrToken();
+    if (r.error) {
+      document.getElementById('pl-qr').innerHTML = `<div class="text-danger">${besc(r.error)}</div>`;
+      return;
+    }
+    const token = encodeURIComponent(r.token);
+    // Génération QR via API publique (pas besoin de lib)
+    document.getElementById('pl-qr').innerHTML =
+      `<img src="https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=10&data=${token}" width="260" height="260" alt="QR Check-in"/>`;
+    document.getElementById('pl-qr-token').textContent = 'Token: ' + r.token;
+  }
+
+  async function loadOccupancy() {
+    const r = await window.api.backend.access.occupancy();
+    const box = document.getElementById('pl-occupancy');
+    if (!box) return;
+    if (r.error) { box.innerHTML = `<div class="text-danger">${besc(r.error)}</div>`; return; }
+    const pct = r.percent || 0;
+    const color = pct >= 80 ? 'var(--danger)' : pct >= 50 ? 'var(--warning)' : 'var(--success)';
+    box.innerHTML = `
+      <div style="text-align:center;margin-bottom:18px">
+        <div style="font-size:48px;font-weight:900;color:${color}">${r.currentCount}/${r.maxCapacity}</div>
+        <div class="text-sm text-muted">${besc(r.status)} · ${pct}%</div>
+        <div style="height:8px;background:var(--border);border-radius:4px;margin-top:10px;overflow:hidden">
+          <div style="height:100%;width:${pct}%;background:${color};transition:width .3s"></div>
+        </div>
+      </div>
+      <div class="card-title" style="margin-bottom:8px">Membres présents</div>
+      ${(r.activeUsers || []).length === 0
+        ? '<div class="empty-state">Aucun membre actuellement présent</div>'
+        : '<div style="max-height:300px;overflow-y:auto">'
+          + r.activeUsers.map(u => `
+            <div style="display:flex;align-items:center;padding:10px;border-bottom:1px solid var(--border)">
+              <div style="flex:1">
+                <div class="fw-600">${besc(u.userName)}</div>
+                <div class="text-sm text-muted">Depuis ${bdtm(u.since)}</div>
+              </div>
+              <span class="badge badge-success">À l'intérieur</span>
+            </div>`).join('')
+          + '</div>'}
+    `;
+  }
+
+  await Promise.all([loadQr(), loadOccupancy()]);
+  document.getElementById('pl-refresh').addEventListener('click', () => Promise.all([loadQr(), loadOccupancy()]));
+
+  // Auto-refresh occupation toutes les 10s
+  const interval = setInterval(loadOccupancy, 10000);
+  // Cleanup quand on quitte la page (le re-render le remplace)
+  if (window._presenceInterval) clearInterval(window._presenceInterval);
+  window._presenceInterval = interval;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// SUBSCRIPTION CHANGE REQUESTS — admin approval
+// ══════════════════════════════════════════════════════════════════
+async function renderSubsRequests(el) {
+  el.innerHTML = `<div class="page">
+    <div class="page-header">
+      <div><div class="page-title">📋 Demandes d'abonnement</div>
+        <div class="page-subtitle">Demandes en attente de validation</div></div>
+      <div class="page-actions">
+        <button class="btn btn-secondary" id="sr-refresh">↻ Actualiser</button>
+      </div>
+    </div>
+    <div id="sr-list"><div class="text-muted">Chargement…</div></div>
+  </div>`;
+
+  async function load() {
+    const r = await window.api.backend.subs.changePending();
+    const box = document.getElementById('sr-list');
+    if (r.error) { box.innerHTML = `<div class="text-danger">${besc(r.error)}</div>`; return; }
+    const requests = Array.isArray(r) ? r : [];
+    if (requests.length === 0) {
+      box.innerHTML = '<div class="empty-state">Aucune demande en attente</div>';
+      return;
+    }
+    box.innerHTML = '<div class="table-container"><div class="table-scroll"><table><thead><tr>'
+      + '<th>Date</th><th>Utilisateur</th><th>Pack actuel</th><th>Pack demandé</th><th>Durée</th><th>Motif</th><th>Actions</th>'
+      + '</tr></thead><tbody>'
+      + requests.map(req => `
+        <tr>
+          <td class="text-sm">${bdtm(req.createdAt)}</td>
+          <td>#${req.userId}</td>
+          <td>${besc(req.currentPack || '—')}</td>
+          <td><span class="badge badge-info">${besc(req.requestedPack)}</span></td>
+          <td>${besc(req.requestedDuration)}</td>
+          <td class="text-sm">${besc(req.reason || '—')}</td>
+          <td>
+            <button class="btn btn-xs btn-success" data-act="approve" data-id="${req.id}">✓ Approuver</button>
+            <button class="btn btn-xs btn-danger" data-act="reject" data-id="${req.id}">✕ Refuser</button>
+          </td>
+        </tr>
+      `).join('')
+      + '</tbody></table></div></div>';
+
+    box.querySelectorAll('[data-act]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = parseInt(btn.dataset.id, 10);
+        const act = btn.dataset.act;
+        const note = prompt(act === 'approve' ? 'Note (optionnel) :' : 'Motif du refus (optionnel) :');
+        if (note === null) return; // Annulé
+        const fn = act === 'approve' ? window.api.backend.subs.changeApprove : window.api.backend.subs.changeReject;
+        const result = await fn(id, note || null);
+        if (result.error) alert('Erreur: ' + result.error);
+        else load();
+      });
+    });
+  }
+
+  document.getElementById('sr-refresh').addEventListener('click', load);
+  load();
+}
+
+// ══════════════════════════════════════════════════════════════════
 // REGISTER NEW PAGES in the navigation
 // ══════════════════════════════════════════════════════════════════
 (function patchNavigation() {
@@ -781,6 +930,8 @@ async function renderBackendClients(el) {
     'qr-monitor':           renderQrMonitor,
     'messaging':            renderMessaging,
     'backend-clients':      renderBackendClients,
+    'presence-live':        renderPresenceLive,
+    'subs-requests':        renderSubsRequests,
   };
 
   window.navigateTo = function(page) {
