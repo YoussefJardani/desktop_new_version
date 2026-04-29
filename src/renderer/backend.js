@@ -916,6 +916,96 @@ async function renderSubsRequests(el) {
 }
 
 // ══════════════════════════════════════════════════════════════════
+// SNACK ORDERS — vue admin des commandes mobiles
+// ══════════════════════════════════════════════════════════════════
+async function renderSnackOrders(el) {
+  const STATUSES = ['PENDING', 'PREPARING', 'READY', 'DELIVERED', 'CANCELLED'];
+  const STATUS_LABEL = {
+    PENDING:    { txt: 'En attente',  cls: 'badge-warning' },
+    PREPARING:  { txt: 'En préparation', cls: 'badge-info' },
+    READY:      { txt: 'Prête',         cls: 'badge-success' },
+    DELIVERED:  { txt: 'Livrée',        cls: 'badge-muted' },
+    CANCELLED:  { txt: 'Annulée',       cls: 'badge-danger' },
+  };
+
+  el.innerHTML = `<div class="page">
+    <div class="page-header">
+      <div><div class="page-title">🍔 Commandes Snacks</div>
+        <div class="page-subtitle">Commandes envoyées depuis l'app mobile</div></div>
+      <div class="page-actions">
+        <select id="so-filter" class="form-input" style="max-width:180px">
+          <option value="">Tous les statuts</option>
+          ${STATUSES.map(s => `<option value="${s}">${STATUS_LABEL[s].txt}</option>`).join('')}
+        </select>
+        <button class="btn btn-secondary" id="so-refresh">↻ Actualiser</button>
+      </div>
+    </div>
+    <div id="so-list"><div class="text-muted">Chargement…</div></div>
+  </div>`;
+
+  async function load() {
+    const status = document.getElementById('so-filter').value;
+    const r = await window.api.backend.snackOrders.list(status || null);
+    const box = document.getElementById('so-list');
+    if (r && r.error) { box.innerHTML = `<div class="text-danger">${besc(r.error)}</div>`; return; }
+    const orders = Array.isArray(r) ? r : [];
+    if (orders.length === 0) {
+      box.innerHTML = '<div class="empty-state">Aucune commande</div>';
+      return;
+    }
+    box.innerHTML = '<div class="table-container"><div class="table-scroll"><table><thead><tr>'
+      + '<th>#</th><th>Date</th><th>Client</th><th>Articles</th><th>Total</th><th>Statut</th><th>Actions</th>'
+      + '</tr></thead><tbody>'
+      + orders.map(o => {
+          const items = Array.isArray(o.items) ? o.items : [];
+          const itemsTxt = items.map(it =>
+            `${besc(it.quantity || 1)}× ${besc(it.name || it.title || 'Article')}`
+          ).join(', ') || '—';
+          const st = STATUS_LABEL[o.status] || { txt: o.status, cls: 'badge-muted' };
+          return `<tr>
+            <td>#${o.id}</td>
+            <td class="text-sm">${bdtm(o.createdAt)}</td>
+            <td>#${o.userId}</td>
+            <td class="text-sm" style="max-width:280px">${itemsTxt}${o.note ? `<div class="text-muted text-xs">📝 ${besc(o.note)}</div>` : ''}</td>
+            <td class="fw-700">${bfmt(o.totalPrice)}</td>
+            <td><span class="badge ${st.cls}">${st.txt}</span></td>
+            <td>
+              <select class="form-input form-input-sm so-status" data-id="${o.id}" style="max-width:140px">
+                ${STATUSES.map(s => `<option value="${s}" ${s === o.status ? 'selected' : ''}>${STATUS_LABEL[s].txt}</option>`).join('')}
+              </select>
+            </td>
+          </tr>`;
+        }).join('')
+      + '</tbody></table></div></div>';
+
+    box.querySelectorAll('.so-status').forEach(sel => {
+      sel.addEventListener('change', async () => {
+        const id = parseInt(sel.dataset.id, 10);
+        const newStatus = sel.value;
+        const result = await window.api.backend.snackOrders.updateStatus(id, newStatus);
+        if (result && result.error) {
+          alert('Erreur : ' + result.error);
+        } else {
+          load();
+        }
+      });
+    });
+  }
+
+  document.getElementById('so-refresh').addEventListener('click', load);
+  document.getElementById('so-filter').addEventListener('change', load);
+  load();
+
+  // Auto-refresh sur événement SSE
+  window.api.backend.removeSseListeners && window.api.backend.removeSseListeners();
+  // Re-register status indicator
+  window.api.backend.onSseStatus(d => {
+    const dot = document.getElementById('sse-indicator');
+    if (dot) dot.className = 'sse-dot ' + (d.connected ? 'sse-dot-on' : 'sse-dot-off');
+  });
+}
+
+// ══════════════════════════════════════════════════════════════════
 // REGISTER NEW PAGES in the navigation
 // ══════════════════════════════════════════════════════════════════
 (function patchNavigation() {
@@ -932,6 +1022,7 @@ async function renderSubsRequests(el) {
     'backend-clients':      renderBackendClients,
     'presence-live':        renderPresenceLive,
     'subs-requests':        renderSubsRequests,
+    'snack-orders':         renderSnackOrders,
   };
 
   window.navigateTo = function(page) {

@@ -185,4 +185,18 @@ ipcMain.handle('backend:subs:change-reject', async (_, { id, note }) => {
   catch(e) { return { error: e.message }; }
 });
 
+// ── Snack orders (commandes mobiles → suivi ERP) ──────────────────
+
+ipcMain.handle('backend:snack-orders:list', async (_, status) => {
+  try {
+    const q = status ? '?status=' + encodeURIComponent(status) : '';
+    return await api.get('/api/admin/snack-orders' + q);
+  } catch(e) { return { error: e.message }; }
+});
+
+ipcMain.handle('backend:snack-orders:status', async (_, { id, status }) => {
+  try { return await api.patch('/api/admin/snack-orders/' + id + '/status', { status }); }
+  catch(e) { return { error: e.message }; }
+});
+
 console.log('[IPC Backend] handlers registered');

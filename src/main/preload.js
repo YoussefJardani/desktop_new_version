@@ -226,6 +226,14 @@ contextBridge.exposeInMainWorld('api', {
         ipcRenderer.invoke('backend:subs:change-reject', { id, note }),
     },
 
+    // Snack orders (commandes mobiles)
+    snackOrders: {
+      list: (status) =>
+        ipcRenderer.invoke('backend:snack-orders:list', status || null),
+      updateStatus: (id, status) =>
+        ipcRenderer.invoke('backend:snack-orders:status', { id, status }),
+    },
+
     // SSE real-time event listeners
     // Each registers a one-time-removable IPC listener
     onSseStatus: (cb) => {
